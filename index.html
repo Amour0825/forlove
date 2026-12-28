@@ -2,189 +2,172 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Цветок для тебя</title>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 <style>
-  * { margin:0; padding:0; box-sizing:border-box; }
-  html,body { height:100%; background:#000; overflow:hidden; }
-  body { display:flex; flex-direction:column; align-items:center; justify-content:center;
-         font-family:'JetBrains Mono',Menlo,Consolas,monospace; }
-  canvas { display:block; touch-action:manipulation; cursor:pointer; }
-  .win { width:min(100vw,600px); background:#0e0f14; border:1px solid #24262e; border-radius:18px; overflow:hidden; }
-  .bar { display:flex; align-items:center; gap:8px; padding:13px 16px; border-bottom:1px solid #1d1f26; color:#8b8f99; font-size:13px; }
-  .bar i { width:11px; height:11px; border-radius:50%; background:#ee5a50; }
-  .bar i:nth-child(2){ background:#eaaa2f; } .bar i:nth-child(3){ background:#2dbb4a; margin-right:8px; }
-  pre { font:inherit; font-size:clamp(10px,3.1vw,14px); line-height:1.9; color:#e6e6ea; padding:4px 0 8px; }
-  pre div { white-space:pre; padding:0 8px; }
-  pre div.on { background:#1c1e28; }
-  pre b { font-weight:400; color:#4d505c; margin-right:14px; }
-  .k { color:#ff7b8e; } .f { color:#a9ccff; } .n { color:#ffc58a; }
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Menlo,Consolas,monospace}
+canvas{display:block;cursor:pointer}
+.win{width:min(100vw,560px);background:#0e0f14;border:1px solid #24262e;border-radius:18px;overflow:hidden}
+.bar{padding:12px 16px;color:#8b8f99;font-size:13px;border-bottom:1px solid #1d1f26}
+.bar span{color:#ee5a50}.bar span+span{color:#eaaa2f}.bar span+span+span{color:#2dbb4a;margin-right:10px}
+pre{font:inherit;font-size:clamp(9px,2.7vw,13px);line-height:1.9;color:#e6e6ea;height:11em;overflow:hidden;padding:4px 0}
+pre div{white-space:pre;padding:0 10px}pre div.on{background:#1c1e28}
+pre b{font-weight:400;color:#4d505c;margin-right:12px}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div class="win">
-  <div class="bar"><i></i><i></i><i></i><span id="title">bloom.py — main()</span></div>
+  <div class="bar"><span>●</span> <span>●</span> <span>●</span>bloom.py — main()</div>
   <pre id="code"></pre>
 </div>
-
 <script>
-// ===== МОЖНО МЕНЯТЬ =====
-const TEXT = "я:для*тебя:";          // из чего сделан цветок
-const PINK = [255, 55, 120];         // цвет лепестков
-const BLOOM = 4, HOLD = 5, WIND = 4; // секунды: распускание, пауза, ветер
-// ========================
+const TEXT = "я:для*тебя*";
+// лепестков в слое и их длина (от центра наружу)
+const LAYERS = [[3,.40],[4,.55],[5,.72],[6,.90],[7,1.05]];
+const COLS = 70, ROWS = 50, NU = 34, NV = 34, EL = 1.02;
 
 const cv = document.getElementById('c'), g = cv.getContext('2d');
 const glow = document.createElement('canvas'), gg = glow.getContext('2d');
-const R = 36, CH = 1.5;              // радиус цветка в клетках, высота клетки
-let W, H, S, parts = [], start = null;
+let W, H, S, start = null;
 
-// Лепестки: [угол°, расстояние от центра, длина, ширина, белизна]
-// Порядок: от нижних (внешних) к верхним (внутренним)
-const PETALS = [
-  [ 90,19,17,23,0],   [ 35,20,17,19,0],   [150,20,17,19,.15],
-  [-25,20,17,19,.1],  [205,20,17,18,0],   [-95,20,16,19,.2],
-  [ 55,15,14,17,0],   [-55,17,14,16,.55], [-135,17,14,17,.35],
-  [  5,16,13,15,.1],  [128,14,15,17,.95],
-  [-85,11,10,13,.5],  [ 25,11,9,12,0],    [195,11,10,12,.45], [88,8,9,13,.2],
-  [-35,7,6,9,.4],     [-145,7,6,9,0],     [60,4,5,8,0]
-];
+const clamp = x => Math.max(0, Math.min(1, x));
+const ease = x => { x = clamp(x); return x*x*(3-2*x); };
+const mix = (a,b,k) => a + (b-a)*k;
 
-function inPetal(p, x, y) {          // < 1 значит точка внутри лепестка
-  const a = p[0]*Math.PI/180, c = Math.cos(a), s = Math.sin(a);
-  const u = x*c + y*s - p[1], v = -x*s + y*c;
-  const wob = 1 + .06*Math.sin(Math.atan2(v,u)*5 + p[0]);
-  return { q: Math.hypot(u/p[2], v/p[3]) / wob, u: u/p[2], v: v/p[3] };
-}
-
-function build() {
-  parts = [];
-  for (let row = 0, y = -R; y <= R; y += CH, row++) {
-    for (let x = -R; x <= R; x++) {
-      let hit = null, i = PETALS.length - 1, shade = 1;
-      for (; i >= 0; i--) {
-        const h = inPetal(PETALS[i], x, y);
-        if (h.q < 1) { hit = h; break; }
-        if (h.q < 1.13) shade = 0;        // тёмная щель под верхним лепестком
-        else if (h.q < 1.28) shade = Math.min(shade, .5);
-      }
-      const d = Math.hypot(x, y);
-      if (!hit || !shade || d < 3) continue;
-      const edge = Math.max(0, Math.min(1, (hit.u + .7)/1.4));   // к краю светлее
-      const fall = y > 8 ? 1 - (y - 8)/48 : 1;                   // низ темнее
-      const light = (.38 + .62*edge) * shade * fall;
-      const white = PETALS[i][4] * Math.max(0, 1 - Math.hypot(hit.u-.15, hit.v)*.9) * 1.7;
-      const ch = TEXT[(((x + R + row*3) % TEXT.length) + TEXT.length) % TEXT.length];
-      parts.push(make(x, y, ch, mix(Math.min(1, white)), light));
+function petal(layer, i, bloom, yaw) {
+  const [k, len] = LAYERS[layer];
+  const phi = 2*Math.PI*i/k + layer*0.7 + yaw;
+  const tilt = mix(0.06, 0.30 + layer*0.23, bloom);
+  const curl = mix(-0.35, 0.15 + layer*0.13, bloom);
+  const cp = Math.cos(phi), sp = Math.sin(phi), ce = Math.cos(EL), se = Math.sin(EL);
+  const pts = [];
+  let r = 0.04, h = 0;
+  for (let a = 0; a <= NU; a++) {
+    const u = a/NU, ang = tilt + curl*u*u;
+    const width = len * 0.66 * Math.pow(Math.sin(Math.PI*(u*0.86+0.02)), 0.75) * mix(0.7, 1, bloom);
+    const line = [];
+    for (let b = 0; b <= NV; b++) {
+      const v = b/NV*2 - 1;
+      const rr = r - v*v*width*0.22, w = v*width;
+      const y = h + v*v*width*0.22 - u*u*v*v*0.06;
+      const x = rr*cp - w*sp, z = rr*sp + w*cp;
+      line.push([x, -(y*ce - z*se), y*se + z*ce]); // экран: x, y, глубина
     }
+    pts.push(line);
+    r += Math.sin(ang)*len/NU; h += Math.cos(ang)*len/NU;
   }
-  const core = make(0, 0, 'я', '255,232,110', 1);
-  core.core = true;
-  parts.push(core);
+  return pts;
 }
 
-const mix = w => PINK.map((c,i) => Math.round(c + ([255,240,245][i] - c)*w)).join(',');
-
-function make(x, y, ch, rgb, light) {
-  return { hx:x, hy:y, ch, rgb, light, phase: Math.random()*6.28,
-           delay: Math.hypot(x,y)/R*.5 + Math.random()*.08,
-           gust: (x + R)/(2*R)*1.6 + Math.random()*.7 };
+function shade(p, q, s) {
+  const ax=q[0]-p[0], ay=q[1]-p[1], az=q[2]-p[2], bx=s[0]-p[0], by=s[1]-p[1], bz=s[2]-p[2];
+  let nx=ay*bz-az*by, ny=az*bx-ax*bz, nz=ax*by-ay*bx;
+  const n = Math.hypot(nx,ny,nz) || 1, f = (nz < 0 ? -1 : 1)/n;
+  nx*=f; ny*=f; nz*=f;
+  const diffuse = Math.max(0, (-0.45*nx - 0.70*ny + 0.55*nz)/1.0);
+  const rim = Math.pow(1 - Math.abs(ny), 2) * 0.25;
+  return 0.12 + 0.72*diffuse + rim;
 }
 
-function resize() {
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  W = Math.min(innerWidth, 600);
-  H = Math.max(200, Math.min(innerHeight - document.querySelector('.win').offsetHeight - 10, W*1.1));
-  S = Math.min(W, H) / (2*R + 5);
-  cv.style.width = W + 'px'; cv.style.height = H + 'px';
-  cv.width = W*dpr; cv.height = H*dpr;
-  glow.width = Math.ceil(W/5); glow.height = Math.ceil(H/5);
-  g.setTransform(dpr,0,0,dpr,0,0);
-}
-
-const CODE = [
- [ // распускание
-  '<span class="k">for</span> p <span class="k">in</span> flower.<span class="f">petals</span>():',
-  '    k = <span class="f">ease_out</span>(t - p.delay)',
-  '    p.x = cx + p.home_x * k',
-  '    p.y = cy + p.home_y * k',
-  '    p.<span class="f">glow</span>(k)'],
- [ // пауза
-  '<span class="k">while</span> flower.<span class="f">is_alive</span>():',
-  '    breath = math.<span class="f">sin</span>(t * <span class="n">2</span>)',
-  '    flower.scale = <span class="n">1</span> + <span class="n">0.015</span> * breath',
-  '    heart.<span class="f">pulse</span>(<span class="n">"я"</span>)',
-  '    screen.<span class="f">draw</span>(flower)'],
- [ // ветер
-  '<span class="k">for</span> p <span class="k">in</span> screen.<span class="f">particles</span>():',
-  '    p.vx += <span class="n">60</span> * dt',
-  '    p.x += p.vx * dt',
-  '    p.y += math.<span class="f">sin</span>(t * <span class="n">3</span> + p.phase) * <span class="n">18</span> * dt',
-  '    p.<span class="f">fade</span>(<span class="n">1.7</span>)']
-];
-let shown = '';
-function showCode(stage, t) {
-  const line = Math.floor(t*2.5) % 5, key = stage + '-' + line;
-  if (key === shown) return;
-  shown = key;
-  document.getElementById('code').innerHTML = CODE[stage].map((s,i) =>
-    `<div class="${i===line?'on':''}"><b>${34+i}</b>${s}</div>`).join('');
+function render(t) {
+  const bloom = ease((t - 0.7)/4.3);
+  const yaw = Math.min(t, 10)*0.12;
+  const zbuf = new Array(COLS*ROWS).fill(-Infinity), lum = new Array(COLS*ROWS).fill(0);
+  const scale = mix(40, 31, bloom);
+  LAYERS.forEach(([k], layer) => {
+    for (let i = 0; i < k; i++) {
+      const P = petal(layer, i, bloom, yaw);
+      for (let a = 0; a < NU; a++) for (let b = 0; b < NV; b++) {
+        const p = P[a][b];
+        const col = Math.round(COLS/2 + p[0]*scale);
+        const row = Math.round(ROWS/2 + (p[1] + mix(.45, .2, bloom))*scale/1.5);
+        const id = row*COLS + col;
+        if (col<0 || col>=COLS || row<0 || row>=ROWS || p[2] <= zbuf[id]) continue;
+        const u = a/NU;
+        zbuf[id] = p[2];
+        lum[id] = shade(p, P[a+1][b], P[a][b+1]) * (0.4 + 0.6*u) + (u > 0.91 ? 0.28 : 0);
+      }
+    }
+  });
+  return { zbuf, lum, bloom };
 }
 
 function frame(now) {
   if (start === null) start = now;
   let t = (now - start)/1000;
-  if (t > BLOOM + HOLD + WIND) { start = now; t = 0; }
-  const stage = t < BLOOM ? 0 : t < BLOOM + HOLD ? 1 : 2;
-  showCode(stage, t);
-
+  if (t > 14.5) { start = now; t = 0; }
+  const { zbuf, lum, bloom } = render(t);
   g.globalCompositeOperation = 'source-over';
   g.fillStyle = '#000'; g.fillRect(0,0,W,H);
-  g.font = `700 ${S*1.6}px 'JetBrains Mono', Menlo, monospace`;
+  g.font = `bold ${S*1.6}px Menlo, Consolas, monospace`;
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  const breath = 1 + .015*Math.sin(t*2);
 
-  for (const p of parts) {
-    let k = Math.max(0, Math.min(1, (t/BLOOM - p.delay)/.4));
-    k = 1 - Math.pow(1-k, 3);
-    if (!k) continue;
-    const spin = (1-k)*1.4, c = Math.cos(spin), s = Math.sin(spin), z = k*breath;
-    let x = (p.hx*c - p.hy*s)*z*S + W/2;
-    let y = (p.hx*s + p.hy*c)*z*S + H/2;
-    let a = p.light * k;
-
-    const w = t - BLOOM - HOLD - p.gust;          // сколько времени частицу несёт ветер
-    if (stage === 2 && w > 0) {
-      x += 30*w*w*S/5;                            // vx += 60*dt
-      y += (Math.cos(p.phase) - Math.cos(w*3 + p.phase))*6*S; // синус по y
-      a *= Math.max(0, 1 - w/1.7);                // fade(1.7)
+  for (let row = 0; row < ROWS; row++) for (let col = 0; col < COLS; col++) {
+    const id = row*COLS + col;
+    if (zbuf[id] === -Infinity) continue;
+    let l = lum[id];
+    // тень на стыке лепестков
+    if ([id-1, id+1, id-COLS, id+COLS].some(n => zbuf[n] - zbuf[id] > 0.09)) l *= 0.3;
+    const white = clamp((l - 0.72)*3);
+    let a = clamp(0.2 + l);
+    let x = (col+.5)*S, y = (row+.5)*S*1.5;
+    const rnd = (Math.sin(id*12.9898)*43758.5453 % 1 + 1) % 1;
+    const w = t - 10 - col/COLS*1.6 - rnd*0.7;   // ветер
+    if (w > 0) {
+      x += 30*w*w*S/5;
+      y += (Math.cos(rnd*6.28) - Math.cos(w*3 + rnd*6.28))*6*S;
+      a *= clamp(1 - w/1.7);
     }
-    if (a <= .01 || x > W + 10) continue;
-    g.fillStyle = `rgba(${p.rgb},${a})`;
-    if (p.core) {
-      g.shadowColor = '#ffd84a'; g.shadowBlur = 18;
-      g.font = `700 ${S*2.6}px 'JetBrains Mono', monospace`;
-      g.fillText(p.ch, x, y);
-      g.shadowBlur = 0;
-    } else g.fillText(p.ch, x, y);
+    const c = [mix(Math.min(255, 90+l*230),255,white), mix(l*55,238,white), mix(30+l*125,245,white)];
+    g.fillStyle = `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
+    g.fillText(TEXT[(col + row*3) % TEXT.length], x, y);
   }
-
-  // свечение: уменьшенная копия поверх оригинала (работает и на iPhone)
+  if (bloom > 0.6 && t < 10.8) {
+    g.fillStyle = '#ffe66e';
+    g.fillText('я', W/2, (ROWS/2 + .2*31/1.5 - 3)*S*1.5);
+  }
   gg.clearRect(0,0,glow.width,glow.height);
   gg.drawImage(cv, 0, 0, glow.width, glow.height);
   g.globalCompositeOperation = 'lighter';
   g.drawImage(glow, 0, 0, W, H);
   g.drawImage(glow, -3, -3, W+6, H+6);
 
+  const lines = SRC.length, cur = Math.floor(t*1.6) % lines;
+  document.getElementById('code').innerHTML = [-2,-1,0,1,2].map(d => {
+    const n = (cur + d + lines) % lines;
+    return `<div class="${d?'':'on'}"><b>${String(n+6).padStart(2)}</b>${SRC[n]}</div>`;
+  }).join('');
   requestAnimationFrame(frame);
 }
 
-cv.addEventListener('click', () => start = null);  // тап = заново
+const SRC = [
+  "def petal(layer, i, u, v, bloom):",
+  "    k, length = LAYERS[layer]",
+  "    phi = 2 * math.pi * i / k + layer * 0.07",
+  "    tilt = mix(0.06, 0.30 + layer * 0.21, ease(bloom))",
+  "    a = tilt + curl(layer, bloom) * u * u",
+  "    width = length * math.sin(math.pi * u) ** 0.75",
+  "def shade(normal, light=(-0.45, -0.70, 0.55)):",
+  "    diffuse = max(0.0, dot(normal, light))",
+  "    rim = (1 - abs(normal.y)) ** 2 * 0.35",
+  "def render(screen, t):",
+  "    bloom = ease((t - 0.7) / 4.3)"
+];
+
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  S = Math.min(innerWidth, 560, (innerHeight - 200)/1.07) / COLS;
+  S = Math.max(S, 3.5);
+  W = COLS*S; H = ROWS*S*1.5;
+  cv.style.width = W+'px'; cv.style.height = H+'px';
+  cv.width = W*dpr; cv.height = H*dpr;
+  glow.width = Math.ceil(W/5); glow.height = Math.ceil(H/5);
+  g.setTransform(dpr,0,0,dpr,0,0);
+}
+cv.onclick = () => start = null;
 addEventListener('resize', resize);
-showCode(0, 0);
-build();
 resize();
 requestAnimationFrame(frame);
 </script>
