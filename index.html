@@ -1,176 +1,151 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>я для тебя</title>
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    background: #030008;
-    overflow: hidden;
-    height: 100vh;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-  }
-  canvas {
-    display: block;
-  }
-  .label {
-    position: absolute;
-    bottom: 40px;
-    color: #ff5aaa;
-    font-family: Arial, sans-serif;
-    font-size: 18px;
-    letter-spacing: 2px;
-    opacity: 0.85;
-    pointer-events: none;
-  }
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Heart Animation</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<div class="label">я для тебя</div>
+<canvas id="heartCanvas"></canvas>
 
 <script>
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
+    const canvas = document.getElementById('heartCanvas');
+    const ctx = canvas.getContext('2d');
 
-let width, height;
-function resize() {
-  width = canvas.width = window.innerWidth;
-  height = canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resize);
-resize();
+    let width, height;
+    const phrases = [
+        "Я тебя люблю", "I love you", "Te amo", "Je t'aime", "Ich liebe dich",
+        "Ti amo", "사랑해", "我爱你", "愛してる", "Seni seviyorum",
+        "Kocham cię", "Eu te amo", "Jag älskar dig", "Ik hou van jou",
+        "Σ' αγαπώ", "Anh yêu em", "Aku cinta kamu", "Я тебе кохаю", "ฉันรักเธอ"
+    ];
 
-const WORDS = ["я", "для", "тебя", "я*", "для*", "тебя*", "я*для", "для*тебя", "ядлятебя"];
+    const colors = [
+        "#ffffff", "#ffe6ea", "#ffb6c1", "#ff8da1", "#ff6b81", "#e84a5f", "#d6336c"
+    ];
 
-class Particle {
-  constructor(tx, ty, text, phase) {
-    this.tx = tx;
-    this.ty = ty;
-    this.x = width / 2 + (Math.random() - 0.5) * 80;
-    this.y = height / 2 + (Math.random() - 0.5) * 80;
-    this.vx = (Math.random() - 0.5) * 40;
-    this.vy = (Math.random() - 0.5) * 40;
-    this.text = text;
-    this.phase = phase;
-    this.alpha = 0;
-    this.size = 11 + Math.random() * 10;
-    this.color = `rgb(${190 + Math.random()*65}, ${30 + Math.random()*60}, ${130 + Math.random()*100})`;
-    this.angle = Math.random() * 360;
-    this.spin = (Math.random() - 0.5) * 3;
-    this.depth = 0.7 + Math.random() * 0.7;
-  }
+    let words = [];
+    let visibleCount = 0;
 
-  update(t, bloom, rotation) {
-    const cx = width / 2;
-    const cy = height / 2 - 40;
+    function resize() {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+        generateHeartWords();
+    }
 
-    // вращение целевой точки
-    const dx = this.tx - cx;
-    const dy = this.ty - cy;
-    const cos = Math.cos(rotation);
-    const sin = Math.sin(rotation);
-    const rx = cx + dx * cos - dy * sin;
-    const ry = cy + dx * sin + dy * cos;
+    // Проверка, находится ли точка внутри сердца
+    function isInsideHeart(nx, ny) {
+        // Стандартная формула сердца: (x^2 + y^2 - 1)^3 - x^2 * y^3 <= 0
+        const x = nx;
+        const y = -ny; // инвертируем Y для экранных координат
+        const a = x * x + y * y - 1;
+        return (a * a * a - x * x * y * y * y) <= 0;
+    }
 
-    // притяжение
-    const force = 2.6 * bloom;
-    this.vx += (rx - this.x) * force * 0.016;
-    this.vy += (ry - this.y) * force * 0.016;
+    function generateHeartWords() {
+        words = [];
+        const scale = Math.min(width, height) * 0.38;
+        const centerX = width / 2;
+        const centerY = height / 2 + scale * 0.1;
 
-    // волна
-    this.y += Math.sin(t * 2.8 + this.phase) * 0.22;
+        const rowHeight = 16;
+        let outlineRight = [];
+        let outlineLeft = [];
+        let inside = [];
 
-    // разлёт в начале
-    this.vx += 18 * (1 - bloom) * 0.016;
+        for (let y = -scale * 1.2; y <= scale * 1.2; y += rowHeight) {
+            let rowWords = [];
+            let x = -scale * 1.3;
 
-    this.x += this.vx * 0.016;
-    this.y += this.vy * 0.016;
+            while (x < scale * 1.3) {
+                const nx = x / scale;
+                const ny = y / scale;
 
-    this.vx *= 0.92;
-    this.vy *= 0.92;
+                const phrase = phrases[Math.floor(Math.random() * phrases.length)];
+                const fontSize = Math.floor(Math.random() * 6) + 10; // от 10 до 15px
+                const isBold = Math.random() > 0.6 ? "bold " : "";
+                ctx.font = `${isBold}${fontSize}px sans-serif`;
+                const textWidth = ctx.measureText(phrase).width;
 
-    this.alpha = Math.min(1, this.alpha + 0.025);
-    this.angle += this.spin;
-  }
+                // Проверяем центр и края слова, чтобы оно не вылезало за контур
+                const centerNx = (x + textWidth / 2) / scale;
+                if (isInsideHeart(nx, ny) && isInsideHeart(centerNx, ny)) {
+                    const color = colors[Math.floor(Math.random() * colors.length)];
+                    rowWords.push({
+                        text: phrase,
+                        x: centerX + x,
+                        y: centerY + y,
+                        font: `${isBold}${fontSize}px sans-serif`,
+                        color: color,
+                        alpha: 0
+                    });
+                    x += textWidth + 6; // отступ между словами
+                } else {
+                    x += 5;
+                }
+            }
 
-  draw() {
-    if (this.alpha < 0.05) return;
+            // Разделяем контур (крайние слова в строке) и внутренность для поэтапной анимации как на скринах
+            if (rowWords.length > 0) {
+                outlineRight.push(rowWords[rowWords.length - 1]);
+                if (rowWords.length > 1) {
+                    outlineLeft.push(rowWords[0]);
+                }
+                for (let i = 1; i < rowWords.length - 1; i++) {
+                    inside.push(rowWords[i]);
+                }
+            }
+        }
 
-    ctx.save();
-    ctx.translate(this.x, this.y);
-    ctx.rotate(this.angle * Math.PI / 180);
-    ctx.globalAlpha = this.alpha * 0.95;
-    ctx.fillStyle = this.color;
-    ctx.font = `${this.size * this.depth}px Arial`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = this.color;
-    ctx.shadowBlur = 12;
-    ctx.fillText(this.text, 0, 0);
-    ctx.restore();
-  }
-}
+        // Собираем порядок появления: сначала правый край, потом левый, потом заполнение центра
+        words = [...outlineRight, ...outlineLeft, ...inside];
+        visibleCount = 0;
+    }
 
-function heart(t, scale = 18) {
-  const x = 16 * Math.pow(Math.sin(t), 3);
-  const y = -(13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t));
-  return [x * scale, y * scale];
-}
+    function animate() {
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, width, height);
 
-const particles = [];
-const COUNT = 340;
+        // Скорость появления новых слов
+        if (visibleCount < words.length) {
+            visibleCount += 1.5;
+        }
 
-for (let i = 0; i < COUNT; i++) {
-  const t = (i / COUNT) * Math.PI * 2;
-  const [hx, hy] = heart(t);
-  particles.push(new Particle(
-    width / 2 + hx,
-    height / 2 + hy - 40,
-    WORDS[Math.floor(Math.random() * WORDS.length)],
-    Math.random() * Math.PI * 2
-  ));
-}
+        for (let i = 0; i < Math.min(Math.floor(visibleCount), words.length); i++) {
+            const w = words[i];
+            if (w.alpha < 1) {
+                w.alpha += 0.08;
+            }
+            ctx.globalAlpha = w.alpha;
+            ctx.font = w.font;
+            ctx.fillStyle = w.color;
+            ctx.fillText(w.text, w.x, w.y);
+        }
 
-let t = 0;
-let bloom = 0;
-let rotation = 0;
+        ctx.globalAlpha = 1;
+        requestAnimationFrame(animate);
+    }
 
-function animate() {
-  t += 0.016;
-  bloom = Math.min(1, bloom + 0.007);
-  rotation += 0.006;
-
-  ctx.fillStyle = 'rgba(3, 0, 8, 0.22)';
-  ctx.fillRect(0, 0, width, height);
-
-  for (const p of particles) {
-    p.update(t, bloom, rotation);
-    p.draw();
-  }
-
-  requestAnimationFrame(animate);
-}
-
-animate();
-
-// Перезапуск по клику
-canvas.addEventListener('click', () => {
-  bloom = 0;
-  rotation = 0;
-  t = 0;
-  particles.forEach(p => {
-    p.x = width / 2 + (Math.random() - 0.5) * 80;
-    p.y = height / 2 + (Math.random() - 0.5) * 80;
-    p.vx = (Math.random() - 0.5) * 40;
-    p.vy = (Math.random() - 0.5) * 40;
-    p.alpha = 0;
-  });
-});
+    window.addEventListener('resize', resize);
+    resize();
+    animate();
 </script>
 </body>
 </html>
+
