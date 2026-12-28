@@ -1,182 +1,192 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Perfect Heart Animation</title>
-    <style>
-        body, html {
-            margin: 0;
-            padding: 0;
-            width: 100%;
-            height: 100%;
-            background-color: #000;
-            overflow: hidden;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-        }
-        canvas {
-            display: block;
-        }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Цветок для тебя</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { height:100%; background:#000; overflow:hidden; }
+  body { display:flex; flex-direction:column; align-items:center; justify-content:center;
+         font-family:'JetBrains Mono',Menlo,Consolas,monospace; }
+  canvas { display:block; touch-action:manipulation; cursor:pointer; }
+  .win { width:min(100vw,600px); background:#0e0f14; border:1px solid #24262e; border-radius:18px; overflow:hidden; }
+  .bar { display:flex; align-items:center; gap:8px; padding:13px 16px; border-bottom:1px solid #1d1f26; color:#8b8f99; font-size:13px; }
+  .bar i { width:11px; height:11px; border-radius:50%; background:#ee5a50; }
+  .bar i:nth-child(2){ background:#eaaa2f; } .bar i:nth-child(3){ background:#2dbb4a; margin-right:8px; }
+  pre { font:inherit; font-size:clamp(10px,3.1vw,14px); line-height:1.9; color:#e6e6ea; padding:4px 0 8px; }
+  pre div { white-space:pre; padding:0 8px; }
+  pre div.on { background:#1c1e28; }
+  pre b { font-weight:400; color:#4d505c; margin-right:14px; }
+  .k { color:#ff7b8e; } .f { color:#a9ccff; } .n { color:#ffc58a; }
+</style>
 </head>
 <body>
-<canvas id="heartCanvas"></canvas>
+<canvas id="c"></canvas>
+<div class="win">
+  <div class="bar"><i></i><i></i><i></i><span id="title">bloom.py — main()</span></div>
+  <pre id="code"></pre>
+</div>
 
 <script>
-    const canvas = document.getElementById('heartCanvas');
-    const ctx = canvas.getContext('2d');
+// ===== МОЖНО МЕНЯТЬ =====
+const TEXT = "я:для*тебя:";          // из чего сделан цветок
+const PINK = [255, 55, 120];         // цвет лепестков
+const BLOOM = 4, HOLD = 5, WIND = 4; // секунды: распускание, пауза, ветер
+// ========================
 
-    let width, height;
-    const phrases = [
-        "Я тебя люблю", "I love you", "Te amo", "Je t'aime", "Ich liebe dich",
-        "Ti amo", "사랑해", "我爱你", "愛してる", "Seni seviyorum",
-        "Kocham cię", "Eu te amo", "Jag älskar dig", "Ik hou van jou",
-        "Σ' αγαπώ", "Anh yêu em", "Aku cinta kamu", "Я тебе кохаю", "ฉันรักเธอ"
-    ];
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const glow = document.createElement('canvas'), gg = glow.getContext('2d');
+const R = 36, CH = 1.5;              // радиус цветка в клетках, высота клетки
+let W, H, S, parts = [], start = null;
 
-    const shortPhrases = ["Ti amo", "Te amo", "사랑해", "我爱你", "愛してる", "I love you"];
+// Лепестки: [угол°, расстояние от центра, длина, ширина, белизна]
+// Порядок: от нижних (внешних) к верхним (внутренним)
+const PETALS = [
+  [ 90,19,17,23,0],   [ 35,20,17,19,0],   [150,20,17,19,.15],
+  [-25,20,17,19,.1],  [205,20,17,18,0],   [-95,20,16,19,.2],
+  [ 55,15,14,17,0],   [-55,17,14,16,.55], [-135,17,14,17,.35],
+  [  5,16,13,15,.1],  [128,14,15,17,.95],
+  [-85,11,10,13,.5],  [ 25,11,9,12,0],    [195,11,10,12,.45], [88,8,9,13,.2],
+  [-35,7,6,9,.4],     [-145,7,6,9,0],     [60,4,5,8,0]
+];
 
-    const colors = [
-        "#ffffff", "#ffe6ea", "#ffb6c1", "#ff8da1", "#ff6b81", "#e84a5f", "#d6336c"
-    ];
+function inPetal(p, x, y) {          // < 1 значит точка внутри лепестка
+  const a = p[0]*Math.PI/180, c = Math.cos(a), s = Math.sin(a);
+  const u = x*c + y*s - p[1], v = -x*s + y*c;
+  const wob = 1 + .06*Math.sin(Math.atan2(v,u)*5 + p[0]);
+  return { q: Math.hypot(u/p[2], v/p[3]) / wob, u: u/p[2], v: v/p[3] };
+}
 
-    let words = [];
-    let visibleCount = 0;
-    let heartPath = null;
-
-    function resize() {
-        width = canvas.width = window.innerWidth;
-        height = canvas.height = window.innerHeight;
-        generateHeartWords();
+function build() {
+  parts = [];
+  for (let row = 0, y = -R; y <= R; y += CH, row++) {
+    for (let x = -R; x <= R; x++) {
+      let hit = null, i = PETALS.length - 1, shade = 1;
+      for (; i >= 0; i--) {
+        const h = inPetal(PETALS[i], x, y);
+        if (h.q < 1) { hit = h; break; }
+        if (h.q < 1.13) shade = 0;        // тёмная щель под верхним лепестком
+        else if (h.q < 1.28) shade = Math.min(shade, .5);
+      }
+      const d = Math.hypot(x, y);
+      if (!hit || !shade || d < 3) continue;
+      const edge = Math.max(0, Math.min(1, (hit.u + .7)/1.4));   // к краю светлее
+      const fall = y > 8 ? 1 - (y - 8)/48 : 1;                   // низ темнее
+      const light = (.38 + .62*edge) * shade * fall;
+      const white = PETALS[i][4] * Math.max(0, 1 - Math.hypot(hit.u-.15, hit.v)*.9) * 1.7;
+      const ch = TEXT[(((x + R + row*3) % TEXT.length) + TEXT.length) % TEXT.length];
+      parts.push(make(x, y, ch, mix(Math.min(1, white)), light));
     }
+  }
+  const core = make(0, 0, 'я', '255,232,110', 1);
+  core.core = true;
+  parts.push(core);
+}
 
-    // Создаём гладкий контур сердца по параметрической формуле (как в TikTok)
-    function createHeartPath(cx, cy, scale) {
-        const path = new Path2D();
-        for (let t = 0; t <= Math.PI * 2; t += 0.01) {
-            const x = 16 * Math.pow(Math.sin(t), 3);
-            const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
-            const px = cx + x * scale;
-            const py = cy + y * scale;
-            if (t === 0) path.moveTo(px, py);
-            else path.lineTo(px, py);
-        }
-        path.closePath();
-        return path;
+const mix = w => PINK.map((c,i) => Math.round(c + ([255,240,245][i] - c)*w)).join(',');
+
+function make(x, y, ch, rgb, light) {
+  return { hx:x, hy:y, ch, rgb, light, phase: Math.random()*6.28,
+           delay: Math.hypot(x,y)/R*.5 + Math.random()*.08,
+           gust: (x + R)/(2*R)*1.6 + Math.random()*.7 };
+}
+
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  W = Math.min(innerWidth, 600);
+  H = Math.max(200, Math.min(innerHeight - document.querySelector('.win').offsetHeight - 10, W*1.1));
+  S = Math.min(W, H) / (2*R + 5);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  cv.width = W*dpr; cv.height = H*dpr;
+  glow.width = Math.ceil(W/5); glow.height = Math.ceil(H/5);
+  g.setTransform(dpr,0,0,dpr,0,0);
+}
+
+const CODE = [
+ [ // распускание
+  '<span class="k">for</span> p <span class="k">in</span> flower.<span class="f">petals</span>():',
+  '    k = <span class="f">ease_out</span>(t - p.delay)',
+  '    p.x = cx + p.home_x * k',
+  '    p.y = cy + p.home_y * k',
+  '    p.<span class="f">glow</span>(k)'],
+ [ // пауза
+  '<span class="k">while</span> flower.<span class="f">is_alive</span>():',
+  '    breath = math.<span class="f">sin</span>(t * <span class="n">2</span>)',
+  '    flower.scale = <span class="n">1</span> + <span class="n">0.015</span> * breath',
+  '    heart.<span class="f">pulse</span>(<span class="n">"я"</span>)',
+  '    screen.<span class="f">draw</span>(flower)'],
+ [ // ветер
+  '<span class="k">for</span> p <span class="k">in</span> screen.<span class="f">particles</span>():',
+  '    p.vx += <span class="n">60</span> * dt',
+  '    p.x += p.vx * dt',
+  '    p.y += math.<span class="f">sin</span>(t * <span class="n">3</span> + p.phase) * <span class="n">18</span> * dt',
+  '    p.<span class="f">fade</span>(<span class="n">1.7</span>)']
+];
+let shown = '';
+function showCode(stage, t) {
+  const line = Math.floor(t*2.5) % 5, key = stage + '-' + line;
+  if (key === shown) return;
+  shown = key;
+  document.getElementById('code').innerHTML = CODE[stage].map((s,i) =>
+    `<div class="${i===line?'on':''}"><b>${34+i}</b>${s}</div>`).join('');
+}
+
+function frame(now) {
+  if (start === null) start = now;
+  let t = (now - start)/1000;
+  if (t > BLOOM + HOLD + WIND) { start = now; t = 0; }
+  const stage = t < BLOOM ? 0 : t < BLOOM + HOLD ? 1 : 2;
+  showCode(stage, t);
+
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = '#000'; g.fillRect(0,0,W,H);
+  g.font = `700 ${S*1.6}px 'JetBrains Mono', Menlo, monospace`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const breath = 1 + .015*Math.sin(t*2);
+
+  for (const p of parts) {
+    let k = Math.max(0, Math.min(1, (t/BLOOM - p.delay)/.4));
+    k = 1 - Math.pow(1-k, 3);
+    if (!k) continue;
+    const spin = (1-k)*1.4, c = Math.cos(spin), s = Math.sin(spin), z = k*breath;
+    let x = (p.hx*c - p.hy*s)*z*S + W/2;
+    let y = (p.hx*s + p.hy*c)*z*S + H/2;
+    let a = p.light * k;
+
+    const w = t - BLOOM - HOLD - p.gust;          // сколько времени частицу несёт ветер
+    if (stage === 2 && w > 0) {
+      x += 30*w*w*S/5;                            // vx += 60*dt
+      y += (Math.cos(p.phase) - Math.cos(w*3 + p.phase))*6*S; // синус по y
+      a *= Math.max(0, 1 - w/1.7);                // fade(1.7)
     }
+    if (a <= .01 || x > W + 10) continue;
+    g.fillStyle = `rgba(${p.rgb},${a})`;
+    if (p.core) {
+      g.shadowColor = '#ffd84a'; g.shadowBlur = 18;
+      g.font = `700 ${S*2.6}px 'JetBrains Mono', monospace`;
+      g.fillText(p.ch, x, y);
+      g.shadowBlur = 0;
+    } else g.fillText(p.ch, x, y);
+  }
 
-    function generateHeartWords() {
-        words = [];
-        const scale = Math.min(width, height) * 0.022;
-        const centerX = width / 2;
-        const centerY = height / 2 - scale * 1.5;
+  // свечение: уменьшенная копия поверх оригинала (работает и на iPhone)
+  gg.clearRect(0,0,glow.width,glow.height);
+  gg.drawImage(cv, 0, 0, glow.width, glow.height);
+  g.globalCompositeOperation = 'lighter';
+  g.drawImage(glow, 0, 0, W, H);
+  g.drawImage(glow, -3, -3, W+6, H+6);
 
-        heartPath = createHeartPath(centerX, centerY, scale);
+  requestAnimationFrame(frame);
+}
 
-        const rowHeight = 15;
-        let outlineRight = [];
-        let outlineLeft = [];
-        let inside = [];
-
-        const minY = centerY - 14 * scale;
-        const maxY = centerY + 18 * scale;
-        const minX = centerX - 17 * scale;
-        const maxX = centerX + 17 * scale;
-
-        for (let y = minY; y <= maxY; y += rowHeight) {
-            let rowWords = [];
-            let x = minX;
-
-            while (x < maxX) {
-                // Проверяем, попадает ли текущая точка внутрь сердца с небольшим запасом
-                if (ctx.isPointInPath(heartPath, x, y)) {
-                    // Смотрим, сколько места осталось справа до края сердца
-                    let availableWidth = 0;
-                    for (let testX = x; testX < maxX; testX += 5) {
-                        if (ctx.isPointInPath(heartPath, testX, y)) {
-                            availableWidth += 5;
-                        } else {
-                            break;
-                        }
-                    }
-
-                    // Если места мало — берём короткую фразу, чтобы не обрезалась некрасиво
-                    const pool = availableWidth < 70 ? shortPhrases : phrases;
-                    const phrase = pool[Math.floor(Math.random() * pool.length)];
-
-                    const fontSize = Math.floor(Math.random() * 5) + 10; // 10 - 14px
-                    const isBold = Math.random() > 0.65 ? "bold " : "";
-                    const font = `${isBold}${fontSize}px sans-serif`;
-                    ctx.font = font;
-                    const textWidth = ctx.measureText(phrase).width;
-
-                    const color = colors[Math.floor(Math.random() * colors.length)];
-                    rowWords.push({
-                        text: phrase,
-                        x: x,
-                        y: y,
-                        font: font,
-                        color: color,
-                        alpha: 0
-                    });
-
-                    x += textWidth + 6;
-                } else {
-                    x += 4;
-                }
-            }
-
-            if (rowWords.length > 0) {
-                outlineRight.push(rowWords[rowWords.length - 1]);
-                if (rowWords.length > 1) {
-                    outlineLeft.push(rowWords[0]);
-                }
-                for (let i = 1; i < rowWords.length - 1; i++) {
-                    inside.push(rowWords[i]);
-                }
-            }
-        }
-
-        // Перемешиваем внутренние слова для более живого заполнения
-        inside.sort(() => Math.random() - 0.5);
-
-        words = [...outlineRight, ...outlineLeft, ...inside];
-        visibleCount = 0;
-    }
-
-    function animate() {
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, width, height);
-
-        // Включаем обрезку строго по идеальному контуру сердца
-        ctx.save();
-        ctx.clip(heartPath);
-
-        if (visibleCount < words.length) {
-            visibleCount += 2.2;
-        }
-
-        for (let i = 0; i < Math.min(Math.floor(visibleCount), words.length); i++) {
-            const w = words[i];
-            if (w.alpha < 1) {
-                w.alpha += 0.1;
-            }
-            ctx.globalAlpha = w.alpha;
-            ctx.font = w.font;
-            ctx.fillStyle = w.color;
-            ctx.fillText(w.text, w.x, w.y);
-        }
-
-        ctx.restore();
-        ctx.globalAlpha = 1;
-        requestAnimationFrame(animate);
-    }
-
-    window.addEventListener('resize', resize);
-    resize();
-    animate();
+cv.addEventListener('click', () => start = null);  // тап = заново
+addEventListener('resize', resize);
+showCode(0, 0);
+build();
+resize();
+requestAnimationFrame(frame);
 </script>
 </body>
 </html>
