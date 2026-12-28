@@ -17,12 +17,12 @@ pre b{font-weight:400;color:#4d505c;margin-right:12px}
 </head>
 <body>
 <canvas id="c"></canvas>
-<div class="win"><div class="bar">● ● ●&nbsp; bloom.py — main()</div><pre id="code"></pre></div>
+<div class="win"><div class="bar">● ● ●&nbsp; bloom.py — main() · v3</div><pre id="code"></pre></div>
 <script>
 const TEXT = "я:для*тебя*";
 // слой: [лепестков, длина, ширина, наклон в конце, поворот]
-const LAYERS = [[3,.34,.30,.12,0],[4,.52,.38,.28,.8],[5,.72,.46,.50,.2],[5,.93,.56,.80,.85],[6,1.12,.60,1.12,.3]];
-const COLS = 76, ROWS = 54, NU = 40, NV = 36, EL = 0.95;
+const LAYERS = [[3,.50,.36,.06,0],[3,.66,.46,.16,1.05],[4,.82,.56,.30,.3],[5,.96,.64,.50,.95],[5,1.08,.70,.82,.3]];
+const COLS = 76, ROWS = 54, NU = 40, NV = 36, EL = 0.60;
 const cv = document.getElementById('c'), g = cv.getContext('2d');
 const glow = document.createElement('canvas'), gg = glow.getContext('2d');
 let W, H, S, start = null, last = -1;
@@ -40,7 +40,6 @@ function petal(layer, i, bloom, yaw) {
   let r = 0.05, h = -layer*0.035;
   for (let a = 0; a <= NU; a++) {
     const u = a/NU, ang = tilt + curl*u*u*u;
-    // круглый широкий кончик
     const width = wid * Math.sqrt(Math.max(0, 1 - Math.pow(u*1.5-0.55, 2)/0.9026)) * mix(0.75, 1, bloom);
     const line = [];
     for (let b = 0; b <= NV; b++) {
@@ -66,7 +65,7 @@ function render(t) {
   const bloom = ease((t - 0.7)/4.3);
   const yaw = Math.min(t, 10)*0.1;
   const N = COLS*ROWS, z = new Array(N).fill(-1e9), lum = new Array(N).fill(0), id = new Array(N).fill(-1);
-  const scale = mix(41, 29, bloom);
+  const scale = mix(40, 31, bloom);
   let n = 0;
   LAYERS.forEach(([k], layer) => {
     for (let i = 0; i < k; i++, n++) {
@@ -74,7 +73,7 @@ function render(t) {
       for (let a = 0; a < NU; a++) for (let b = 0; b < NV; b++) {
         const p = P[a][b];
         const col = Math.round(COLS/2 + p[0]*scale);
-        const row = Math.round(ROWS/2 + (p[1] + mix(.5, .22, bloom))*scale/1.45);
+        const row = Math.round(ROWS/2 + (p[1] + mix(.5, .42, bloom))*scale/1.45);
         const c = row*COLS + col;
         if (col<0 || col>=COLS || row<0 || row>=ROWS || p[2] <= z[c]) continue;
         const u = a/NU, v = Math.abs(b/NV*2 - 1);
@@ -101,7 +100,6 @@ function frame(now) {
     const c = row*COLS + col;
     if (id[c] < 0) continue;
     let l = lum[c];
-    // тёмная щель там, где сверху проходит край другого лепестка
     const under = m => id[m] >= 0 && id[m] !== id[c] && z[m] > z[c] + 0.06;
     if (under(c-1) || under(c+1) || under(c-COLS) || under(c+COLS)) l *= 0.18;
     else if (under(c-2) || under(c+2) || under(c-2*COLS) || under(c+2*COLS)) l *= 0.72;
@@ -121,9 +119,8 @@ function frame(now) {
   }
   if (bloom > 0.6 && t < 10.8) {
     g.fillStyle = '#ffe66e';
-    g.fillText('я', W/2, (ROWS/2 + (.22*29 - 4)/1.45)*S*1.45);
+    g.fillText('я', W/2, (ROWS/2 + (.42*31 - 9)/1.45)*S*1.45);
   }
-  // мягкое свечение
   gg.clearRect(0,0,glow.width,glow.height);
   gg.drawImage(cv, 0, 0, glow.width, glow.height);
   g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.55;
