@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Heart Animation</title>
+    <title>Perfect Heart Animation</title>
     <style>
         body, html {
             margin: 0;
@@ -36,12 +36,15 @@
         "Σ' αγαπώ", "Anh yêu em", "Aku cinta kamu", "Я тебе кохаю", "ฉันรักเธอ"
     ];
 
+    const shortPhrases = ["Ti amo", "Te amo", "사랑해", "我爱你", "愛してる", "I love you"];
+
     const colors = [
         "#ffffff", "#ffe6ea", "#ffb6c1", "#ff8da1", "#ff6b81", "#e84a5f", "#d6336c"
     ];
 
     let words = [];
     let visibleCount = 0;
+    let heartPath = null;
 
     function resize() {
         width = canvas.width = window.innerWidth;
@@ -49,59 +52,82 @@
         generateHeartWords();
     }
 
-    // Проверка, находится ли точка внутри сердца
-    function isInsideHeart(nx, ny) {
-        // Стандартная формула сердца: (x^2 + y^2 - 1)^3 - x^2 * y^3 <= 0
-        const x = nx;
-        const y = -ny; // инвертируем Y для экранных координат
-        const a = x * x + y * y - 1;
-        return (a * a * a - x * x * y * y * y) <= 0;
+    // Создаём гладкий контур сердца по параметрической формуле (как в TikTok)
+    function createHeartPath(cx, cy, scale) {
+        const path = new Path2D();
+        for (let t = 0; t <= Math.PI * 2; t += 0.01) {
+            const x = 16 * Math.pow(Math.sin(t), 3);
+            const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+            const px = cx + x * scale;
+            const py = cy + y * scale;
+            if (t === 0) path.moveTo(px, py);
+            else path.lineTo(px, py);
+        }
+        path.closePath();
+        return path;
     }
 
     function generateHeartWords() {
         words = [];
-        const scale = Math.min(width, height) * 0.38;
+        const scale = Math.min(width, height) * 0.022;
         const centerX = width / 2;
-        const centerY = height / 2 + scale * 0.1;
+        const centerY = height / 2 - scale * 1.5;
 
-        const rowHeight = 16;
+        heartPath = createHeartPath(centerX, centerY, scale);
+
+        const rowHeight = 15;
         let outlineRight = [];
         let outlineLeft = [];
         let inside = [];
 
-        for (let y = -scale * 1.2; y <= scale * 1.2; y += rowHeight) {
+        const minY = centerY - 14 * scale;
+        const maxY = centerY + 18 * scale;
+        const minX = centerX - 17 * scale;
+        const maxX = centerX + 17 * scale;
+
+        for (let y = minY; y <= maxY; y += rowHeight) {
             let rowWords = [];
-            let x = -scale * 1.3;
+            let x = minX;
 
-            while (x < scale * 1.3) {
-                const nx = x / scale;
-                const ny = y / scale;
+            while (x < maxX) {
+                // Проверяем, попадает ли текущая точка внутрь сердца с небольшим запасом
+                if (ctx.isPointInPath(heartPath, x, y)) {
+                    // Смотрим, сколько места осталось справа до края сердца
+                    let availableWidth = 0;
+                    for (let testX = x; testX < maxX; testX += 5) {
+                        if (ctx.isPointInPath(heartPath, testX, y)) {
+                            availableWidth += 5;
+                        } else {
+                            break;
+                        }
+                    }
 
-                const phrase = phrases[Math.floor(Math.random() * phrases.length)];
-                const fontSize = Math.floor(Math.random() * 6) + 10; // от 10 до 15px
-                const isBold = Math.random() > 0.6 ? "bold " : "";
-                ctx.font = `${isBold}${fontSize}px sans-serif`;
-                const textWidth = ctx.measureText(phrase).width;
+                    // Если места мало — берём короткую фразу, чтобы не обрезалась некрасиво
+                    const pool = availableWidth < 70 ? shortPhrases : phrases;
+                    const phrase = pool[Math.floor(Math.random() * pool.length)];
 
-                // Проверяем центр и края слова, чтобы оно не вылезало за контур
-                const centerNx = (x + textWidth / 2) / scale;
-                if (isInsideHeart(nx, ny) && isInsideHeart(centerNx, ny)) {
+                    const fontSize = Math.floor(Math.random() * 5) + 10; // 10 - 14px
+                    const isBold = Math.random() > 0.65 ? "bold " : "";
+                    const font = `${isBold}${fontSize}px sans-serif`;
+                    ctx.font = font;
+                    const textWidth = ctx.measureText(phrase).width;
+
                     const color = colors[Math.floor(Math.random() * colors.length)];
                     rowWords.push({
                         text: phrase,
-                        x: centerX + x,
-                        y: centerY + y,
-                        font: `${isBold}${fontSize}px sans-serif`,
+                        x: x,
+                        y: y,
+                        font: font,
                         color: color,
                         alpha: 0
                     });
-                    x += textWidth + 6; // отступ между словами
+
+                    x += textWidth + 6;
                 } else {
-                    x += 5;
+                    x += 4;
                 }
             }
 
-            // Разделяем контур (крайние слова в строке) и внутренность для поэтапной анимации как на скринах
             if (rowWords.length > 0) {
                 outlineRight.push(rowWords[rowWords.length - 1]);
                 if (rowWords.length > 1) {
@@ -113,7 +139,9 @@
             }
         }
 
-        // Собираем порядок появления: сначала правый край, потом левый, потом заполнение центра
+        // Перемешиваем внутренние слова для более живого заполнения
+        inside.sort(() => Math.random() - 0.5);
+
         words = [...outlineRight, ...outlineLeft, ...inside];
         visibleCount = 0;
     }
@@ -122,15 +150,18 @@
         ctx.fillStyle = '#000000';
         ctx.fillRect(0, 0, width, height);
 
-        // Скорость появления новых слов
+        // Включаем обрезку строго по идеальному контуру сердца
+        ctx.save();
+        ctx.clip(heartPath);
+
         if (visibleCount < words.length) {
-            visibleCount += 1.5;
+            visibleCount += 2.2;
         }
 
         for (let i = 0; i < Math.min(Math.floor(visibleCount), words.length); i++) {
             const w = words[i];
             if (w.alpha < 1) {
-                w.alpha += 0.08;
+                w.alpha += 0.1;
             }
             ctx.globalAlpha = w.alpha;
             ctx.font = w.font;
@@ -138,6 +169,7 @@
             ctx.fillText(w.text, w.x, w.y);
         }
 
+        ctx.restore();
         ctx.globalAlpha = 1;
         requestAnimationFrame(animate);
     }
@@ -148,4 +180,3 @@
 </script>
 </body>
 </html>
-
