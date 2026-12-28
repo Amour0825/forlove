@@ -10,7 +10,6 @@ body{background:#000;min-height:100vh;display:flex;flex-direction:column;align-i
 canvas{display:block;cursor:pointer}
 .win{width:min(100vw,560px);background:#0e0f14;border:1px solid #24262e;border-radius:18px;overflow:hidden}
 .bar{padding:12px 16px;color:#8b8f99;font-size:13px;border-bottom:1px solid #1d1f26}
-.bar span{color:#ee5a50}.bar span+span{color:#eaaa2f}.bar span+span+span{color:#2dbb4a;margin-right:10px}
 pre{font:inherit;font-size:clamp(9px,2.7vw,13px);line-height:1.9;color:#e6e6ea;height:11em;overflow:hidden;padding:4px 0}
 pre div{white-space:pre;padding:0 10px}pre div.on{background:#1c1e28}
 pre b{font-weight:400;color:#4d505c;margin-right:12px}
@@ -18,42 +17,37 @@ pre b{font-weight:400;color:#4d505c;margin-right:12px}
 </head>
 <body>
 <canvas id="c"></canvas>
-<div class="win">
-  <div class="bar"><span>●</span> <span>●</span> <span>●</span>bloom.py — main()</div>
-  <pre id="code"></pre>
-</div>
+<div class="win"><div class="bar">● ● ●&nbsp; bloom.py — main()</div><pre id="code"></pre></div>
 <script>
 const TEXT = "я:для*тебя*";
-// лепестков в слое и их длина (от центра наружу)
-const LAYERS = [[3,.40],[4,.55],[5,.72],[6,.90],[7,1.05]];
-const COLS = 70, ROWS = 50, NU = 34, NV = 34, EL = 1.02;
-
+// слой: [лепестков, длина, ширина, наклон в конце, поворот]
+const LAYERS = [[3,.34,.30,.12,0],[4,.52,.38,.28,.8],[5,.72,.46,.50,.2],[5,.93,.56,.80,.85],[6,1.12,.60,1.12,.3]];
+const COLS = 76, ROWS = 54, NU = 40, NV = 36, EL = 0.95;
 const cv = document.getElementById('c'), g = cv.getContext('2d');
 const glow = document.createElement('canvas'), gg = glow.getContext('2d');
-let W, H, S, start = null;
-
+let W, H, S, start = null, last = -1;
 const clamp = x => Math.max(0, Math.min(1, x));
 const ease = x => { x = clamp(x); return x*x*(3-2*x); };
 const mix = (a,b,k) => a + (b-a)*k;
 
 function petal(layer, i, bloom, yaw) {
-  const [k, len] = LAYERS[layer];
-  const phi = 2*Math.PI*i/k + layer*0.7 + yaw;
-  const tilt = mix(0.06, 0.30 + layer*0.23, bloom);
-  const curl = mix(-0.35, 0.15 + layer*0.13, bloom);
+  const [k, len, wid, open, turn] = LAYERS[layer];
+  const phi = 2*Math.PI*i/k + turn + yaw;
+  const tilt = mix(0.05 + layer*0.03, open, bloom);
+  const curl = mix(-0.5, 0.25 + layer*0.06, bloom);
   const cp = Math.cos(phi), sp = Math.sin(phi), ce = Math.cos(EL), se = Math.sin(EL);
   const pts = [];
-  let r = 0.04, h = 0;
+  let r = 0.05, h = -layer*0.035;
   for (let a = 0; a <= NU; a++) {
-    const u = a/NU, ang = tilt + curl*u*u;
-    const width = len * 0.66 * Math.pow(Math.sin(Math.PI*(u*0.86+0.02)), 0.75) * mix(0.7, 1, bloom);
+    const u = a/NU, ang = tilt + curl*u*u*u;
+    // круглый широкий кончик
+    const width = wid * Math.sqrt(Math.max(0, 1 - Math.pow(u*1.5-0.55, 2)/0.9026)) * mix(0.75, 1, bloom);
     const line = [];
     for (let b = 0; b <= NV; b++) {
-      const v = b/NV*2 - 1;
-      const rr = r - v*v*width*0.22, w = v*width;
-      const y = h + v*v*width*0.22 - u*u*v*v*0.06;
+      const v = b/NV*2 - 1, cup = v*v*width*0.38;
+      const rr = r - cup*Math.cos(ang), w = v*width, y = h + cup*Math.sin(ang);
       const x = rr*cp - w*sp, z = rr*sp + w*cp;
-      line.push([x, -(y*ce - z*se), y*se + z*ce]); // экран: x, y, глубина
+      line.push([x, -(y*ce - z*se), y*se + z*ce]);
     }
     pts.push(line);
     r += Math.sin(ang)*len/NU; h += Math.cos(ang)*len/NU;
@@ -61,84 +55,88 @@ function petal(layer, i, bloom, yaw) {
   return pts;
 }
 
-function shade(p, q, s) {
+function light(p, q, s) {
   const ax=q[0]-p[0], ay=q[1]-p[1], az=q[2]-p[2], bx=s[0]-p[0], by=s[1]-p[1], bz=s[2]-p[2];
   let nx=ay*bz-az*by, ny=az*bx-ax*bz, nz=ax*by-ay*bx;
-  const n = Math.hypot(nx,ny,nz) || 1, f = (nz < 0 ? -1 : 1)/n;
-  nx*=f; ny*=f; nz*=f;
-  const diffuse = Math.max(0, (-0.45*nx - 0.70*ny + 0.55*nz)/1.0);
-  const rim = Math.pow(1 - Math.abs(ny), 2) * 0.25;
-  return 0.12 + 0.72*diffuse + rim;
+  const f = (nz < 0 ? -1 : 1)/(Math.hypot(nx,ny,nz) || 1);
+  return Math.max(0, (-0.45*nx - 0.70*ny + 0.55*nz)*f);
 }
 
 function render(t) {
   const bloom = ease((t - 0.7)/4.3);
-  const yaw = Math.min(t, 10)*0.12;
-  const zbuf = new Array(COLS*ROWS).fill(-Infinity), lum = new Array(COLS*ROWS).fill(0);
-  const scale = mix(40, 31, bloom);
+  const yaw = Math.min(t, 10)*0.1;
+  const N = COLS*ROWS, z = new Array(N).fill(-1e9), lum = new Array(N).fill(0), id = new Array(N).fill(-1);
+  const scale = mix(41, 29, bloom);
+  let n = 0;
   LAYERS.forEach(([k], layer) => {
-    for (let i = 0; i < k; i++) {
+    for (let i = 0; i < k; i++, n++) {
       const P = petal(layer, i, bloom, yaw);
       for (let a = 0; a < NU; a++) for (let b = 0; b < NV; b++) {
         const p = P[a][b];
         const col = Math.round(COLS/2 + p[0]*scale);
-        const row = Math.round(ROWS/2 + (p[1] + mix(.45, .2, bloom))*scale/1.5);
-        const id = row*COLS + col;
-        if (col<0 || col>=COLS || row<0 || row>=ROWS || p[2] <= zbuf[id]) continue;
-        const u = a/NU;
-        zbuf[id] = p[2];
-        lum[id] = shade(p, P[a+1][b], P[a][b+1]) * (0.4 + 0.6*u) + (u > 0.91 ? 0.28 : 0);
+        const row = Math.round(ROWS/2 + (p[1] + mix(.5, .22, bloom))*scale/1.45);
+        const c = row*COLS + col;
+        if (col<0 || col>=COLS || row<0 || row>=ROWS || p[2] <= z[c]) continue;
+        const u = a/NU, v = Math.abs(b/NV*2 - 1);
+        const rim = Math.max(clamp((u - .84)*8), clamp((v - .82)*6) * u);
+        z[c] = p[2]; id[c] = n;
+        lum[c] = (0.24 + 0.46*light(p, P[a+1][b], P[a][b+1])) * (0.55 + 0.45*u) + rim*0.4;
       }
     }
   });
-  return { zbuf, lum, bloom };
+  return { z, lum, id, bloom };
 }
 
 function frame(now) {
   if (start === null) start = now;
   let t = (now - start)/1000;
   if (t > 14.5) { start = now; t = 0; }
-  const { zbuf, lum, bloom } = render(t);
-  g.globalCompositeOperation = 'source-over';
+  const { z, lum, id, bloom } = render(t);
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
   g.fillStyle = '#000'; g.fillRect(0,0,W,H);
-  g.font = `bold ${S*1.6}px Menlo, Consolas, monospace`;
+  g.font = `bold ${S*1.55}px Menlo, Consolas, monospace`;
   g.textAlign = 'center'; g.textBaseline = 'middle';
 
   for (let row = 0; row < ROWS; row++) for (let col = 0; col < COLS; col++) {
-    const id = row*COLS + col;
-    if (zbuf[id] === -Infinity) continue;
-    let l = lum[id];
-    // тень на стыке лепестков
-    if ([id-1, id+1, id-COLS, id+COLS].some(n => zbuf[n] - zbuf[id] > 0.09)) l *= 0.3;
-    const white = clamp((l - 0.72)*3);
-    let a = clamp(0.2 + l);
-    let x = (col+.5)*S, y = (row+.5)*S*1.5;
-    const rnd = (Math.sin(id*12.9898)*43758.5453 % 1 + 1) % 1;
+    const c = row*COLS + col;
+    if (id[c] < 0) continue;
+    let l = lum[c];
+    // тёмная щель там, где сверху проходит край другого лепестка
+    const under = m => id[m] >= 0 && id[m] !== id[c] && z[m] > z[c] + 0.06;
+    if (under(c-1) || under(c+1) || under(c-COLS) || under(c+COLS)) l *= 0.18;
+    else if (under(c-2) || under(c+2) || under(c-2*COLS) || under(c+2*COLS)) l *= 0.72;
+    let a = clamp(0.25 + l*1.2);
+    let x = (col+.5)*S, y = (row+.5)*S*1.45;
+    const rnd = (Math.sin(c*12.9898)*43758.5453 % 1 + 1) % 1;
     const w = t - 10 - col/COLS*1.6 - rnd*0.7;   // ветер
     if (w > 0) {
-      x += 30*w*w*S/5;
+      x += 6*w*w*S;
       y += (Math.cos(rnd*6.28) - Math.cos(w*3 + rnd*6.28))*6*S;
       a *= clamp(1 - w/1.7);
     }
-    const c = [mix(Math.min(255, 90+l*230),255,white), mix(l*55,238,white), mix(30+l*125,245,white)];
-    g.fillStyle = `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
+    const white = clamp((l - 0.6)*2.6);
+    const red = Math.min(255, 60 + l*300);
+    g.fillStyle = `rgba(${mix(red,255,white)|0},${mix(l*60,235,white)|0},${mix(25+l*150,242,white)|0},${a})`;
     g.fillText(TEXT[(col + row*3) % TEXT.length], x, y);
   }
   if (bloom > 0.6 && t < 10.8) {
     g.fillStyle = '#ffe66e';
-    g.fillText('я', W/2, (ROWS/2 + .2*31/1.5 - 3)*S*1.5);
+    g.fillText('я', W/2, (ROWS/2 + (.22*29 - 4)/1.45)*S*1.45);
   }
+  // мягкое свечение
   gg.clearRect(0,0,glow.width,glow.height);
   gg.drawImage(cv, 0, 0, glow.width, glow.height);
-  g.globalCompositeOperation = 'lighter';
+  g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.55;
   g.drawImage(glow, 0, 0, W, H);
-  g.drawImage(glow, -3, -3, W+6, H+6);
 
-  const lines = SRC.length, cur = Math.floor(t*1.6) % lines;
-  document.getElementById('code').innerHTML = [-2,-1,0,1,2].map(d => {
-    const n = (cur + d + lines) % lines;
-    return `<div class="${d?'':'on'}"><b>${String(n+6).padStart(2)}</b>${SRC[n]}</div>`;
-  }).join('');
+  const cur = Math.floor(t*1.6) % SRC.length;
+  if (cur !== last) {
+    last = cur;
+    document.getElementById('code').innerHTML = [-2,-1,0,1,2].map(d => {
+      const i = (cur + d + SRC.length) % SRC.length;
+      return `<div class="${d?'':'on'}"><b>${String(i+6).padStart(2)}</b>${SRC[i]}</div>`;
+    }).join('');
+  }
   requestAnimationFrame(frame);
 }
 
@@ -158,18 +156,17 @@ const SRC = [
 
 function resize() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
-  S = Math.min(innerWidth, 560, (innerHeight - 200)/1.07) / COLS;
-  S = Math.max(S, 3.5);
-  W = COLS*S; H = ROWS*S*1.5;
+  S = Math.max(3.5, Math.min(Math.min(innerWidth, 640)/COLS, (innerHeight - 200)/(ROWS*1.45)));
+  W = COLS*S; H = ROWS*S*1.45;
   cv.style.width = W+'px'; cv.style.height = H+'px';
   cv.width = W*dpr; cv.height = H*dpr;
-  glow.width = Math.ceil(W/5); glow.height = Math.ceil(H/5);
+  glow.width = Math.ceil(W/4); glow.height = Math.ceil(H/4);
   g.setTransform(dpr,0,0,dpr,0,0);
 }
 cv.onclick = () => start = null;
 addEventListener('resize', resize);
-resize();
 requestAnimationFrame(frame);
+resize();
 </script>
 </body>
 </html>
